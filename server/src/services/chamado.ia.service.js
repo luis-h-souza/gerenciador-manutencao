@@ -1,7 +1,7 @@
 // src/services/chamado.ia.service.js
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const prisma = require('../utils/prisma');
-const { somenteOperacional } = require('../utils/chamadoFinanceiro');
+const { somenteOpexContabilizado, STATUS_OPEX_CONTABILIZADOS } = require('../utils/chamadoFinanceiro');
 const logger = require('../utils/logger');
 
 /**
@@ -24,16 +24,30 @@ const agregarDadosFinanceiros = async ({ regiao, unidade, ano, mes }) => {
   const dataInicio = new Date(anoNum, mesNum - 1, 1);
   const dataFim = new Date(anoNum, mesNum, 1);
 
+  // Escopo (região/loja). Valores financeiros usam competência pela dataAprovacao,
+  // não pela dataAbertura (regra de competência orçamentária do sistema).
+  const whereEscopo = {};
+  if (regiao) whereEscopo.regiao = regiao;
+  if (unidade) whereEscopo.unidade = unidade;
+
+  // Distribuição por status usa dataAbertura (visão operacional do período).
   const whereBase = {
+    ...whereEscopo,
     dataAbertura: { gte: dataInicio, lt: dataFim },
   };
 
-  if (regiao) whereBase.regiao = regiao;
-  if (unidade) whereBase.unidade = unidade;
+  // Valores só contam OPEX contabilizado: status FINALIZADO ou AGUARDANDO_OM_ENTREGA
+  // (AGUARDANDO_APROVACAO fica fora) com competência pela dataAprovacao.
+  const whereOpex = somenteOpexContabilizado({ ...whereEscopo }, dataInicio, dataFim);
+  const whereAprovados = {
+    ...whereEscopo,
+    status: { in: STATUS_OPEX_CONTABILIZADOS },
+    dataAprovacao: { gte: dataInicio, lt: dataFim },
+  };
 
-  // 1. Total Geral e Médias
+  // 1. Total Geral e Médias (todos os aprovados, inclusive torres de investimento)
   const aggTotal = await prisma.controleChamado.aggregate({
-    where: whereBase,
+    where: whereAprovados,
     _sum: { valor: true },
     _avg: { valor: true },
     _count: true,
@@ -41,14 +55,14 @@ const agregarDadosFinanceiros = async ({ regiao, unidade, ano, mes }) => {
 
   // 2. Gasto Operacional (Excluindo PCI e Laudos)
   const aggOperacional = await prisma.controleChamado.aggregate({
-    where: somenteOperacional(whereBase),
+    where: whereOpex,
     _sum: { valor: true },
     _count: true,
   });
 
-  // 3. Mau Uso
+  // 3. Mau Uso (dentro do OPEX contabilizado)
   const aggMauUso = await prisma.controleChamado.aggregate({
-    where: { ...whereBase, mauUso: true },
+    where: somenteOpexContabilizado({ ...whereEscopo, mauUso: true }, dataInicio, dataFim),
     _sum: { valor: true },
     _count: true,
   });
@@ -56,7 +70,7 @@ const agregarDadosFinanceiros = async ({ regiao, unidade, ano, mes }) => {
   // 4. Por Segmento
   const porSegmento = await prisma.controleChamado.groupBy({
     by: ['segmento'],
-    where: whereBase,
+    where: whereOpex,
     _sum: { valor: true },
     _count: true,
     orderBy: { _sum: { valor: 'desc' } },
@@ -73,7 +87,7 @@ const agregarDadosFinanceiros = async ({ regiao, unidade, ano, mes }) => {
   // 6. Top Fornecedores / Empresas
   const porEmpresa = await prisma.controleChamado.groupBy({
     by: ['empresa'],
-    where: whereBase,
+    where: whereOpex,
     _sum: { valor: true },
     _count: true,
     orderBy: { _sum: { valor: 'desc' } },
@@ -85,7 +99,7 @@ const agregarDadosFinanceiros = async ({ regiao, unidade, ano, mes }) => {
   if (!unidade) {
     topLojas = await prisma.controleChamado.groupBy({
       by: ['unidade', 'regiao'],
-      where: whereBase,
+      where: whereOpex,
       _sum: { valor: true },
       _count: true,
       orderBy: { _sum: { valor: 'desc' } },
@@ -221,7 +235,7 @@ const construirPromptAnalise = (dados) => {
 
   return `
 Você é um Consultor Especialista Sênior em Gestão de Facilities, Engenharia de Manutenção e Controladoria Orçamentária Corporativa.
-Sua missão é realizar uma análise analítica, executiva e prática dos custos de manutenção de uma rede de varejo, gerando um relatório em Markdown claro e rico em insights para o Diretor e Administradores.
+Sua missão é realizar uma análise analítica, executiva e prática dos custos de manutenção de uma rede de atacado, gerando um relatório em Markdown claro e rico em insights para o Diretor e Administradores.
 
 ---
 ### DADOS DE ENTRADA DO SISTEMA:
@@ -250,6 +264,20 @@ ${statusTexto}
 ${topLojasTexto}
 
 ---
+### VERDADES UNIVERSAIS DO NEGÓCIO (REGRAS CONTRATUAIS VIGENTES — USE SEMPRE NA ANÁLISE):
+Estas regras valem para toda a rede e devem orientar a interpretação dos custos e as recomendações:
+
+1. **Refrigeração (segmento REFRIGERACAO)**: existe contrato com empresa prestadora para manutenção **preventiva e corretiva**. Porém, **materiais/peças NÃO estão inclusos no contrato**.
+2. **Balcões da padaria**: a manutenção **corretiva dos balcões da padaria NÃO está inclusa** no contrato de refrigeração — é cobrada à parte, além do contrato.
+3. **Contratos de manutenção preventiva** com empresas especializadas para: **geradores**, **elevadores**, **tratamento de água do chiller e da água de consumo**, e **manutenção do sistema de ar condicionado e do chiller**.
+4. **Peças não estão inclusas em nenhum contrato**: em todos os contratos acima, somente a mão de obra/serviço é coberta. Peças e materiais devem ser fornecidos pela rede, comprados de terceiros ou até mesmo diretamente dos próprios prestadores responsáveis pelo contrato vigente.
+
+**Como aplicar essas regras:**
+- Para os segmentos com contrato (REFRIGERACAO, AR_CONDICIONADO, CHILLER, GERADOR, ELEVADORES, TRATAMENTO_AGUA), trate como **esperado** o gasto em peças/materiais — segmentos *_PECAS: REFRIGERACAO_PECAS, AR_CONDICIONADO_PECAS, CHILLER_PECAS, GERADOR_PECAS, ELEVADORES_PECAS e TRATAMENTO_AGUA_PECAS — e como **anômalo/auditável** o gasto de mão de obra, corretiva ou preventiva que já deveria estar coberta pelo contrato.
+- Em Refrigeração, a corretiva é coberta pelo contrato; só devem gerar custo os materiais e as corretivas em balcões da padaria (não cobertas). Destaque chamados de refrigeração cobrados como serviço/manutenção como possível cobrança indevida e recomende auditoria.
+- Ao avaliar concentração de fornecedores e recomendar ações, considere a oportunidade de comprar peças com terceiros ou negociar com os próprios prestadores dos contratos vigentes, e de revisar a cobertura contratual (inclusão de peças ou de corretiva de balcões da padaria) quando o volume justificar.
+
+---
 ### DIRETRIZES DA SUA RESPOSTA:
 Elabore o relatório estritamente em português do Brasil com a seguinte estrutura em Markdown (utilize emojis, listas, tabelas e negrito para destacar valores e conclusões):
 
@@ -258,10 +286,11 @@ Elabore o relatório estritamente em português do Brasil com a seguinte estrutu
    - Analise os 2 a 3 segmentos mais representativos (ex: Refrigeração, Ar Condicionado, Elétrica, etc.) e o impacto do ticket médio.
    - Avalie a concentração em fornecedores (risco de dependência se algum tiver mais de 35-40% do volume).
    - Avalie a gravidade do mau uso identificado.
+   - Interprete os custos conforme as **Verdades Universais do Negócio**: separe o que é coberto por contrato do que não é (peças/materiais e corretiva de balcões da padaria são sempre custo da rede) e aponte cobranças potencialmente indevidas de mão de obra coberta por contrato.
 3. 🎯 **Análise de Aderência Orçamentária**:
    - Compare o gasto realizado com a meta e destaque o desvio.
 4. 💡 **Recomendações Práticas e Plano de Ação Imediato**:
-   - De 3 a 5 ações corretivas/preventivas claras e prioritárias para a equipe de gestão de manutenção reduzir custos e evitar reincidências.
+   - De 3 a 5 ações corretivas/preventivas claras e prioritárias para a equipe de gestão de manutenção reduzir custos e evitar reincidências, sempre coerentes com as verdades universais do negócio (auditar cobranças de mão de obra coberta por contrato; comprar peças com terceiros ou negociar com os prestadores dos contratos vigentes; revisar a cobertura contratual quando houver volume recorrente não incluso).
 
 Mantenha um tom profissional, direto ao ponto, estratégico e fundamentado exatamente nos números fornecidos.
 Considere a escala multiloja de uma grande rede nacional de supermercados: diferencie problemas isolados de padrões replicáveis entre regionais e lojas, priorize impactos de escala, continuidade operacional e experiência do cliente. Não invente dados, comparações ou metas que não estejam nos dados de entrada.

@@ -5,7 +5,6 @@ const { getWeek, startOfMonth, endOfMonth } = require('date-fns');
 const { buildKey, withCache, TTL } = require('../utils/dashboard.cache');
 const { buscarMetaVigente } = require('./meta.service');
 const {
-  somenteOperacional,
   somenteOpexContabilizado,
   condicaoCompetenciaMes,
   somenteInvestimento,
@@ -31,6 +30,9 @@ const agruparSegmentoPareto = (segmento) => {
   const segmentoNormalizado = (segmento || '').trim() || 'Diversos';
   const grupos = {
     AR_CONDICIONADO: 'REFRIGERACAO',
+    AR_CONDICIONADO_PECAS: 'REFRIGERACAO',
+    CHILLER: 'REFRIGERACAO',
+    CHILLER_PECAS: 'REFRIGERACAO',
     REFRIGERACAO: 'REFRIGERACAO',
     REFRIGERACAO_PECAS: 'REFRIGERACAO',
     REFRIGERACAO_PCS: 'REFRIGERACAO',
@@ -407,15 +409,17 @@ const resumoRegional = async (user, query) => {
       });
 
     const resumo = await Promise.all(todasRegioes.map(async (regiao) => {
-      const whereBase = { regiao, dataAbertura: { gte: inicioMes, lt: fimMes } };
+      // Apenas chamados OPEX contabilizados (FINALIZADO / AGUARDANDO_OM_ENTREGA,
+      // com competência pela dataAprovacao), excluindo PCI/Laudos.
+      const whereOpex = somenteOpexContabilizado({ regiao }, inicioMes, fimMes);
       const [gastos, chamados, tarefas, totalLojas, meta] = await Promise.all([
         // Exclude PCI/Laudos — they come from a separate investment budget
         prisma.controleChamado.aggregate({
-          where: somenteOperacional(whereBase),
+          where: whereOpex,
           _sum: { valor: true }
         }),
         prisma.controleChamado.count({
-          where: somenteOperacional(whereBase)
+          where: whereOpex
         }),
         prisma.tarefa.count({
           where: { regiao, status: { in: ['PENDENTE', 'EM_ANDAMENTO'] }, criadoEm: { gte: inicioMes, lt: fimMes } }

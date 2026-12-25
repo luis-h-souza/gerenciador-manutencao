@@ -79,6 +79,12 @@ const SEGMENTOS = [
   "PINTURA",
   "REFRIGERACAO",
   "REFRIGERACAO_PECAS",
+  "AR_CONDICIONADO_PECAS",
+  "CHILLER",
+  "CHILLER_PECAS",
+  "GERADOR_PECAS",
+  "ELEVADORES_PECAS",
+  "TRATAMENTO_AGUA_PECAS",
   "SERRALHERIA",
   "SISTEMA_INCENDIO",
   "LOCACAO",
@@ -151,6 +157,9 @@ const CORES = [
 ];
 const PARETO_SEGMENTO_GRUPOS = {
   AR_CONDICIONADO: "Refrigeração",
+  AR_CONDICIONADO_PECAS: "Refrigeração",
+  CHILLER: "Refrigeração",
+  CHILLER_PECAS: "Refrigeração",
   REFRIGERACAO: "Refrigeração",
   REFRIGERACAO_PECAS: "Refrigeração",
   TRANSPALETEIRA: "Empilhadeira",
@@ -2404,14 +2413,22 @@ export default function ChamadosPage() {
   const OPEX_STATUSES = ["FINALIZADO", "AGUARDANDO_OM_ENTREGA"];
   const investimentoSemLaudosEPci = parseFloat(resumoData?.total?.valor || 0);
 
+  // Chamados operacionais que efetivamente compõem o OPEX do mês:
+  // só FINALIZADO e AGUARDANDO_OM_ENTREGA (AGUARDANDO_APROVACAO fica fora),
+  // mesma regra usada no total OPEX do servidor em /chamados/resumo.
+  const chamadosOpex = chamadosOperacionais.filter((c) =>
+    OPEX_STATUSES.includes(c.status),
+  );
+
   // Para gráficos de análise, usa os chamados locais (carregados completos quando visualizandoAnalise)
-  const totalFiltrado = chamadosOperacionais
-    .filter((c) => OPEX_STATUSES.includes(c.status))
-    .reduce((s, c) => s + parseFloat(c.valor || 0), 0);
+  const totalFiltrado = chamadosOpex.reduce(
+    (s, c) => s + parseFloat(c.valor || 0),
+    0,
+  );
 
   // ———————————————————————————————————————————————— Dados para Análise Gráfica da Loja ————————————————————————————————————————
   const chamadosPorSegmento = Object.values(
-    chamadosOperacionais.reduce((acc, c) => {
+    chamadosOpex.reduce((acc, c) => {
       const seg = agruparSegmentoPareto(c.segmento || "DIVERSOS");
       if (!acc[seg]) acc[seg] = { segmento: seg, valor: 0, count: 0 };
       acc[seg].valor += parseFloat(c.valor || 0);
@@ -2421,7 +2438,7 @@ export default function ChamadosPage() {
   ).sort((a, b) => b.valor - a.valor);
 
   const chamadosPorEmpresa = Object.values(
-    chamadosOperacionais.reduce((acc, c) => {
+    chamadosOpex.reduce((acc, c) => {
       const emp = c.empresa || "Sem Empresa";
       if (!acc[emp]) acc[emp] = { empresa: emp, valor: 0 };
       acc[emp].valor += parseFloat(c.valor || 0);
@@ -3432,7 +3449,7 @@ export default function ChamadosPage() {
                   color: "var(--color-text-primary)",
                 }}
               >
-                {chamadosOperacionais.length}
+                {chamadosOpex.length}
               </span>
             </div>
             <div
@@ -3460,7 +3477,7 @@ export default function ChamadosPage() {
                   color: "var(--color-text-primary)",
                 }}
               >
-                {fmt(chamadosOperacionais.length > 0 ? totalFiltrado / chamadosOperacionais.length : 0)}
+                {fmt(chamadosOpex.length > 0 ? totalFiltrado / chamadosOpex.length : 0)}
               </span>
             </div>
             <div
@@ -3488,7 +3505,7 @@ export default function ChamadosPage() {
                   color: "var(--color-danger)",
                 }}
               >
-                {chamadosOperacionais.filter((c) => c.mauUso).length}
+                {chamadosOpex.filter((c) => c.mauUso).length}
               </span>
             </div>
             {selectedInvestment?.valorLAUDOS > 0 && (
