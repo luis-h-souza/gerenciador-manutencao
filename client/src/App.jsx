@@ -23,6 +23,7 @@ import LojasPage from "./pages/lojas/LojasPage";
 import LogsPage from "./pages/admin/LogsPage";
 import ConfiguracaoPage from "./pages/configuracoes/ConfiguracaoPage";
 import MetasOrcamentariasPage from "./pages/metas/MetasOrcamentariasPage";
+import IotPage from "./pages/iot/IotPage";
 
 // Rota protegida
 const ProtectedRoute = ({ children, roles }) => {
@@ -233,6 +234,15 @@ function AppRoutes() {
           element={
             <ProtectedRoute roles={ROLES.GESTORES}>
               <MetasOrcamentariasPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="iot"
+          element={
+            <ProtectedRoute roles={ROLES.GESTORES}>
+              <IotPage />
             </ProtectedRoute>
           }
         />

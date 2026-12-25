@@ -19,6 +19,7 @@ import {
   HelpCircle,
   Target,
   Sparkles,
+  Cpu,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 
@@ -91,6 +92,12 @@ const NAV = [
     to: "/infraestrutura/rotinas",
     icon: Activity,
     label: "Rotinas de Infra.",
+    roles: ["ADMINISTRADOR", "DIRETOR", "GERENTE", "COORDENADOR", "GESTOR"],
+  },
+  {
+    to: "/iot",
+    icon: Cpu,
+    label: "IoT",
     roles: ["ADMINISTRADOR", "DIRETOR", "GERENTE", "COORDENADOR", "GESTOR"],
   },
   {

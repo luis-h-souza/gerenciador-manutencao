@@ -50,6 +50,7 @@ async function request(method, path, { body, auditUserId, requestId } = {}) {
 
   let response;
   let payload = null;
+  let contentType = '';
 
   try {
     response = await fetch(url, {
@@ -59,7 +60,7 @@ async function request(method, path, { body, auditUserId, requestId } = {}) {
       signal: AbortSignal.timeout(timeoutMs),
     });
 
-    const contentType = response.headers.get('content-type') || '';
+    contentType = response.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
       payload = await response.json();
     }
@@ -69,6 +70,7 @@ async function request(method, path, { body, auditUserId, requestId } = {}) {
       path,
       requestId,
       errorName: err?.name || 'Error',
+      ...(err?.cause?.code ? { causeCode: err.cause.code } : {}),
     });
     throw createIotHttpError(
       502,
@@ -95,6 +97,21 @@ async function request(method, path, { body, auditUserId, requestId } = {}) {
       err.details = payload.error.details;
     }
     throw err;
+  }
+
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    logger.error('Resposta inválida da IoT Platform API', {
+      method,
+      path,
+      status: response.status,
+      ...(contentType ? { contentType } : {}),
+      requestId,
+    });
+    throw createIotHttpError(
+      502,
+      'IOT_API_INVALID_RESPONSE',
+      'Resposta inválida recebida da IoT Platform API.'
+    );
   }
 
   return payload;

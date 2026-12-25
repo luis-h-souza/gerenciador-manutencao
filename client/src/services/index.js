@@ -142,3 +142,19 @@ export const metasService = {
   cards:   (params) => api.get('/metas/cards', { params }),
 };
 
+
+// ─── IoT (Iluminação e futuros módulos) ───────────────────────────────────
+export const iotService = {
+  listarLojas:          ()                    => api.get('/iot/lojas'),
+  resumoLoja:           (lojaId)              => api.get(`/iot/lojas/${lojaId}/resumo`),
+  criarSetor:           (lojaId, data)        => api.post(`/iot/lojas/${lojaId}/setores`, data),
+  criarDispositivo:     (lojaId, data)        => api.post(`/iot/lojas/${lojaId}/dispositivos`, data),
+  emitirEnrollment:     (deviceId)            => api.post(`/iot/dispositivos/${deviceId}/enrollment`),
+  ativarDispositivo:    (deviceId, data = {}) => api.post(`/iot/dispositivos/${deviceId}/ativar`, data),
+  desativarDispositivo: (deviceId, data = {}) => api.post(`/iot/dispositivos/${deviceId}/desativar`, data),
+  revogarCredencial:    (deviceId, credentialId, data = {}) =>
+    api.post(`/iot/dispositivos/${deviceId}/credenciais/${credentialId}/revogar`, data),
+  enviarComando:        (deviceId, data)      => api.post(`/iot/dispositivos/${deviceId}/comandos`, data),
+  consultarComando:     (deviceId, commandId) => api.get(`/iot/dispositivos/${deviceId}/comandos/${commandId}`),
+  listarEventos:        (deviceId, params)    => api.get(`/iot/dispositivos/${deviceId}/eventos`, { params }),
+};
