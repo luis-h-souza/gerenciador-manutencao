@@ -30,6 +30,7 @@ const jobRoutes       = require('./routes/job.routes');
 const falhaAtivoRoutes = require('./routes/falhaAtivo.routes');
 const rotinaInfraRoutes = require('./routes/rotinaInfra.routes');
 const metaRoutes        = require('./routes/meta.routes');
+const iotRoutes         = require('./routes/iot.routes');
 
 const path = require('path');
 
@@ -190,6 +191,7 @@ app.use(`${API}/jobs`,      jobRoutes);
 app.use(`${API}/falhas-ativo`, falhaAtivoRoutes);
 app.use(`${API}/rotinas-infra`, rotinaInfraRoutes);
 app.use(`${API}/metas`,        metaRoutes);
+app.use(`${API}/iot`,          iotRoutes);
 
 // ─── 404 ──────────────────────────────────────────────────────────────────────
 app.use((req, res) => {
